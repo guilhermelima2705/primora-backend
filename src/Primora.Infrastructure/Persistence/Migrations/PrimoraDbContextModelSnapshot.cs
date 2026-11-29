@@ -23,6 +23,88 @@ namespace Primora.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Primora.Domain.Entities.CadastroCliente", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Ativo")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("ativo");
+
+                    b.Property<DateTimeOffset>("AtualizadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("atualizado_em");
+
+                    b.Property<DateTimeOffset>("CriadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("criado_em");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)")
+                        .HasColumnName("email");
+
+                    b.Property<string>("HistoricoClienteId")
+                        .HasColumnType("text")
+                        .HasColumnName("historico_cliente_id");
+
+                    b.Property<string>("HistoricoUnidadeId")
+                        .HasColumnType("text")
+                        .HasColumnName("historico_unidade_id");
+
+                    b.Property<Guid?>("HistoricoVersaoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("historico_versao_id");
+
+                    b.Property<string>("Nome")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("nome");
+
+                    b.Property<string>("Telefone")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("telefone");
+
+                    b.Property<string>("UnidadeId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("unidade_id");
+
+                    b.Property<Guid>("UnidadeVersaoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("unidade_versao_id");
+
+                    b.Property<Guid>("VersaoEdicao")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("versao_edicao");
+
+                    b.HasKey("Id")
+                        .HasName("pk_cadastros_clientes");
+
+                    b.HasIndex("HistoricoVersaoId", "HistoricoUnidadeId", "HistoricoClienteId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_cadastros_historico");
+
+                    b.HasIndex("UnidadeVersaoId", "UnidadeId", "Ativo")
+                        .HasDatabaseName("ix_cadastros_unidade_status");
+
+                    b.ToTable("cadastros_clientes", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_cadastros_datas", "atualizado_em >= criado_em");
+
+                            t.HasCheckConstraint("ck_cadastros_historico", "(historico_versao_id IS NULL AND historico_unidade_id IS NULL AND historico_cliente_id IS NULL)\nOR (historico_versao_id IS NOT NULL AND historico_unidade_id IS NOT NULL AND historico_cliente_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_cadastros_nome", "length(btrim(nome)) BETWEEN 1 AND 200");
+                        });
+                });
+
             modelBuilder.Entity("Primora.Domain.Entities.Cliente", b =>
                 {
                     b.Property<Guid>("VersaoId")
@@ -393,6 +475,26 @@ namespace Primora.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_versoes_origem", "length(btrim(nome_origem)) > 0 AND length(btrim(versao_importador)) > 0");
                         });
+                });
+
+            modelBuilder.Entity("Primora.Domain.Entities.CadastroCliente", b =>
+                {
+                    b.HasOne("Primora.Domain.Entities.Unidade", "Unidade")
+                        .WithMany()
+                        .HasForeignKey("UnidadeVersaoId", "UnidadeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cadastros_unidade");
+
+                    b.HasOne("Primora.Domain.Entities.Cliente", "ClienteHistorico")
+                        .WithMany()
+                        .HasForeignKey("HistoricoVersaoId", "HistoricoUnidadeId", "HistoricoClienteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_cadastros_historico");
+
+                    b.Navigation("ClienteHistorico");
+
+                    b.Navigation("Unidade");
                 });
 
             modelBuilder.Entity("Primora.Domain.Entities.Cliente", b =>

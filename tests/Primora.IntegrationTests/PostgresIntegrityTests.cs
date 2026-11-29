@@ -53,16 +53,17 @@ public sealed class PostgresIntegrityTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Schema_contains_nine_domain_tables_and_the_applied_migration()
+    public async Task Schema_contains_ten_domain_tables_and_both_applied_migrations()
     {
         var tables = await database.Database.SqlQueryRaw<string>(
             "SELECT tablename AS \"Value\" FROM pg_tables WHERE schemaname = 'public' AND tablename <> '__EFMigrationsHistory'")
             .ToListAsync();
-        Assert.Equal(new[] { "clientes", "eventos_cliente", "fatores_risco_unidade", "historico_saude_cliente",
+        Assert.Equal(new[] { "cadastros_clientes", "clientes", "eventos_cliente", "fatores_risco_unidade", "historico_saude_cliente",
             "indicadores_unidade", "serie_engajamento_unidade", "serie_funil_unidade", "unidades", "versoes_dataset" },
             tables.Order(StringComparer.Ordinal));
         var migrations = await database.Database.GetAppliedMigrationsAsync();
-        Assert.EndsWith("_ModeloInicial", Assert.Single(migrations));
+        Assert.Equal(2, migrations.Count());
+        Assert.Contains("20261108012712_ModeloInicial", migrations);
         Assert.Empty(await database.Database.GetPendingMigrationsAsync());
     }
 

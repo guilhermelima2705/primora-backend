@@ -460,3 +460,238 @@ docker stats --no-stream primora-api-render-local
 ```
 
 Encerre a API com Ctrl+C. O PostgreSQL local e seu volume continuam disponíveis. Para uso no futuro Render, configure os segredos no painel do serviço e forneça a origem HTTPS do frontend em `Cors__AllowedOrigins__0`.
+
+
+## Gestão de Clientes — Etapa 1
+
+A tabela administrativa `cadastros_clientes` mantém GUID, nome obrigatório (até 200 caracteres), unidade válida, e-mail e telefone opcionais, status ativo, datas UTC e token de concorrência. O vínculo histórico opcional conserva versão, unidade e ID do cliente acadêmico, mesmo quando a unidade atual do cadastro muda. A restrição única desse vínculo impede duplicação da carga inicial. As chaves estrangeiras usam exclusão restrita.
+
+Esta funcionalidade extra é preparada para demonstração local em `primora_gestao_demo`, PostgreSQL em loopback na porta 5433. As consultas públicas e os indicadores continuam usando o dataset publicado. A Etapa 1 contém o modelo e a carga inicial administrativa. A API e a autorização local estão descritas na Etapa 2; a interface será implementada na Etapa 3.
+
+### Ambiente isolado
+
+Com o PostgreSQL existente acessível, crie uma única vez o banco local `primora_gestao_demo`, pertencente ao papel local `primora_app`, após conferir o contêiner e o mapeamento loopback 127.0.0.1:5433. Preserve o banco `primora` existente. O script abaixo seleciona exclusivamente a conexão da demonstração e reutiliza a senha protegida local, sem modificar os User Secrets da API.
+
+```powershell
+. .\scripts\Set-PrimoraGestaoDemoEnvironment.ps1
+dotnet build Primora.slnx -c Release
+dotnet ef database update --project src/Primora.Infrastructure --startup-project src/Primora.Api --configuration Release --no-build
+dotnet run --project src/Primora.Importador -c Release --no-build -- --gestao-demo "..\desafio-primora-painel-inteligencia\src\data\dataset_painel_multitenant.json"
+dotnet test Primora.slnx -c Release --no-build --no-restore
+```
+
+A factory usada pelo EF CLI exige explicitamente `ConnectionStrings__Primora` apontando para `primora_gestao_demo` no loopback local e porta 5433. Ela bloqueia também o uso acidental dos User Secrets de outro banco. Os testes PostgreSQL aplicam a mesma validação antes de conectar. A gravação de entidades administrativas pelo DbContext verifica o destino e rejeita exclusão física. Esses bloqueios precisarão de revisão explícita antes de uma futura implantação da gestão em outro ambiente.
+
+O modo `--gestao-demo` reutiliza o importador acadêmico e executa a carga administrativa na versão cujo hash corresponde ao arquivo. Repetir o comando preserva cadastros editados ou desativados e insere apenas vínculos históricos ainda ausentes. E-mail e telefone ficam vazios na carga acadêmica. A migration `20261108012712_ModeloInicial` permanece original, e a migration adicional cria somente `cadastros_clientes`, suas restrições e índices.
+
+O token `VersaoEdicao` muda em edições e desativação. A camada de aplicação compara o token apresentado pelo chamador com a versão carregada, além do controle de concorrência do EF no SaveChanges. Clientes novos terão histórico ausente até existir uma fonte real desses dados.
+
+## Gestão de Clientes — Etapa 2: API administrativa local
+
+> Atualização: o acesso normal do navegador agora usa o login da Etapa 4, descrito ao final deste README. O fluxo manual de JWT abaixo é histórico e de diagnóstico.
+
+Esta evolução adicional não pertence à Sprint 7. As operações administrativas usam somente `primora_gestao_demo`, em loopback na porta 5433, sem modificar os clientes históricos, eventos ou indicadores. Não há migration nova nesta etapa. Os três cadastros iniciais continuam vinculados ao dataset publicado por `DatasetPublicacao:HashSha256`.
+
+### Habilitar a demonstração
+
+Na raiz do backend, em PowerShell 7, com o PostgreSQL local já iniciado:
+
+```powershell
+. .\scripts\Set-PrimoraGestaoDemoEnvironment.ps1
+. .\scripts\Set-PrimoraGestaoAccess.ps1
+dotnet run --project src/Primora.Api -c Release --launch-profile https
+```
+
+Use `https://localhost:7246`. Os endpoints administrativos recusam HTTP sem TLS e conexões de clientes fora do loopback. São habilitados apenas em Development com `Gestao__Habilitada=true` e banco local validado. Por padrão retornam 404; em Production continuam 404 mesmo com a flag ligada. Não configure essas variáveis no Render.
+
+O segundo script gera uma chave aleatória de 256 bits na primeira execução, criptografada com DPAPI da conta Windows em `.secrets/gestao-jwt.dpapi`, ignorada pelo Git. Reutiliza o arquivo existente sem sobrescrevê-lo. A chave e o token ficam em memória e não são exibidos. O token Bearer HS256 expira em uma hora; emissor, audiência, assinatura e validade são verificados. As claims `role=Administrador` e `unidade` determinam perfil e unidades autorizadas, sempre verificadas pelo backend. Para reduzir o escopo, passe `-Unidades vetor-sul`; `-Perfil Consulta` gera um token sem autorização administrativa para testes negativos.
+
+Em outro terminal, repita os dois scripts para gerar um token com a mesma chave e consultar:
+
+```powershell
+$headers = @{ Authorization = "Bearer $PrimoraGestaoToken" }
+Invoke-RestMethod 'https://localhost:7246/gestao/clientes?pagina=1&tamanhoPagina=20' -Headers $headers
+```
+
+O token é a variável de sessão `$PrimoraGestaoToken`. O parâmetro opcional `-CopiarToken` copia-o para a área de transferência somente quando solicitado. Nunca salve tokens ou chaves em código, logs, arquivos de requisição ou variáveis VITE. Limpe a área de transferência após uso e feche os terminais ao concluir. Para desabilitar a gestão no terminal atual, remova `Env:Gestao__Habilitada`, `Env:Gestao__SigningKey` e a variável `PrimoraGestaoToken`, reiniciando a API.
+
+Esta é autenticação para demonstração local, com um operador que já controla a conta Windows. Não há login, cadastro de usuários, recuperação de senha ou revogação individual; a expiração limita a duração do token. Uma futura exposição pública exigirá uma decisão própria de identidade/autorização, preferencialmente um provedor OIDC e tokens emitidos por ele. CORS usa apenas as origens exatas configuradas, sem credenciais de cookies; em gestão local permite Authorization/Content-Type e os métodos necessários. CORS não substitui a autenticação.
+
+### Contratos HTTP
+
+Todos os endpoints abaixo exigem autenticação e perfil administrativo. Consultas restringem resultados às unidades autorizadas; filtro explícito por unidade não autorizada retorna 403. Um cadastro transferido com vínculo histórico exige permissão sobre a unidade atual e a unidade histórica. A listagem não revela registros fora desse escopo.
+
+| Método | Caminho | Resultado |
+| --- | --- | --- |
+| GET | /gestao/clientes | Página de cadastros |
+| GET | /gestao/clientes/{id} | Cadastro pelo GUID |
+| POST | /gestao/clientes | 201 com DTO e Location |
+| PUT | /gestao/clientes/{id} | 200 com DTO atualizado |
+| PATCH | /gestao/clientes/{id}/status | 200 com DTO atualizado |
+
+Filtros GET opcionais: `nome` (trecho, sem diferenciar maiúsculas), `tenantId`, `ativo=true|false`, `pagina` (padrão 1) e `tamanhoPagina` (padrão 20, máximo 100). A ordem é nome e GUID; uma página sem resultados retorna itens vazios. Resposta:
+
+```json
+{
+  "itens": [],
+  "total": 0,
+  "pagina": 1,
+  "tamanhoPagina": 20
+}
+```
+
+Corpo de POST:
+
+```json
+{
+  "nome": "Cliente de demonstração",
+  "tenantId": "vetor-sul",
+  "email": null,
+  "telefone": null
+}
+```
+
+Nome é obrigatório, até 200 caracteres. Unidade deve existir na versão publicada. E-mail opcional válido até 254 caracteres; telefone opcional até 30. Use null para contatos ausentes. GUID, status ativo e datas UTC são gerados pelo servidor. Campos desconhecidos são recusados, evitando envio de id, datas ou status no cadastro.
+
+Resposta de criação/consulta/edição/status (GUIDs e datas abaixo são apenas exemplos):
+
+```json
+{
+  "id": "11111111-1111-4111-8111-111111111111",
+  "nome": "Cliente de demonstração",
+  "tenantId": "vetor-sul",
+  "tenantNome": "Nome da unidade retornado pelo banco",
+  "email": null,
+  "telefone": null,
+  "ativo": true,
+  "criadoEm": "2026-11-21T20:00:00+00:00",
+  "atualizadoEm": "2026-11-21T20:00:00+00:00",
+  "versaoEdicao": "22222222-2222-4222-8222-222222222222",
+  "historico": null
+}
+```
+
+O POST aceita um vínculo histórico opcional `historico: { "versaoId": "...", "tenantId": "...", "clienteId": "..." }`, usando a chave acadêmica completa. A versão deve ser a publicada, a unidade inicial deve corresponder ao cliente e o vínculo não pode estar ocupado. O vínculo não é alterado pelo PUT.
+
+PUT recebe `versaoEdicao`, `nome`, `tenantId`, `email` e `telefone`; é uma substituição dos dados editáveis, portanto contatos omitidos ficam nulos. PATCH recebe exclusivamente:
+
+```json
+{
+  "ativo": false,
+  "versaoEdicao": "22222222-2222-4222-8222-222222222222"
+}
+```
+
+Para reativar, use `ativo: true` e a versão mais recente. O cliente React deverá guardar `versaoEdicao` da resposta e reenviá-la nas mutações. Versões desatualizadas retornam 409; o EF também detecta alterações ocorridas entre a leitura e a gravação. Não há DELETE. A desativação mantém o cadastro no banco e não altera o histórico.
+
+Erros usam ProblemDetails (`application/problem+json`) e traceId: 400 para entrada inválida, 401 para ausência/token inválido, 403 para perfil/unidade/transporte não autorizado, 404 para cadastro inexistente ou rotas desabilitadas e 409 para concorrência/vínculo duplicado. Exemplo:
+
+```json
+{
+  "title": "Não foi possível concluir a operação.",
+  "status": 409,
+  "detail": "O cadastro foi alterado. Recarregue antes de salvar.",
+  "traceId": "identificador-da-requisicao"
+}
+```
+
+### Validação e próxima etapa
+
+```powershell
+. .\scripts\Set-PrimoraGestaoDemoEnvironment.ps1
+dotnet build Primora.slnx -c Release
+dotnet test Primora.slnx -c Release --no-build --no-restore
+```
+
+Os testes PostgreSQL validam o destino antes de abrir a conexão. As fixtures administrativas são criadas em transações com rollback, cobrindo CRUD lógico, filtros, paginação, vínculo histórico, concorrência, autenticação JWT real, perfis, unidades, HTTPS, CORS e preservação das tabelas acadêmicas. A suíte existente continua sendo executada. Nenhum teste depende do Neon.
+
+Para a Etapa 3, o React consumirá estes DTOs em /gestao-clientes, com token apenas em memória, sem VITE de credenciais. Deve tratar 401/403, recarregar em 409, conservar o token de versão e mostrar link ao histórico somente quando o vínculo existir. A interface administrativa deverá permanecer restrita à demonstração local; a versão pública continuará consultiva.
+
+## Gestão de Clientes — Etapa 4: login de demonstração
+
+Este é o fluxo atual para o navegador. As instruções de geração e colagem manual de JWT das etapas anteriores ficam como histórico/diagnóstico; o uso normal agora é a tela `/login`.
+
+O administrador é configurado exclusivamente na conta Windows local, em `.secrets/gestao-login.dpapi`, ignorada pelo Git e pelo Docker. O arquivo contém identificação, unidades permitidas e **hash PBKDF2-HMAC-SHA256**, com salt aleatório de 16 bytes, 600.000 iterações e saída de 32 bytes, dentro de proteção DPAPI. A senha original não é persistida. A chave JWT continua em `.secrets/gestao-jwt.dpapi`; o script legado ganhou `-SomenteConfiguracao` para carregar essa chave sem emitir token.
+
+### Inicialização normal
+
+No Windows PowerShell já disponível, a partir da raiz do backend:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+$ErrorActionPreference = 'Stop'
+. .\scripts\Set-PrimoraGestaoDemoEnvironment.ps1
+. .\scripts\Set-PrimoraGestaoLogin.ps1
+dotnet run --project src/Primora.Api -c Release --launch-profile https
+```
+
+A liberação de scripts vale somente para esse terminal, sem alterar política global. O PostgreSQL existente deve estar iniciado. Não use configurações do Neon: os scripts e a API validam loopback, porta 5433 e banco `primora_gestao_demo`.
+
+Na primeira configuração, use `Set-PrimoraGestaoLogin.ps1 -CopiarSenha`: uma senha forte é gerada e copiada sem ser exibida. O usuário inicial é o valor padrão documentado no próprio parâmetro do script e aparece pré-preenchido na interface. Pode ser personalizado com `-Usuario`; nesse caso ajuste o campo de usuário na tela. A configuração existente não é substituída em inicializações normais.
+
+Abra o frontend em `http://127.0.0.1:5173/login`. Usuário e senha são enviados via HTTPS somente a `https://localhost:7246/auth/login`. Não há mais necessidade de gerar JWT pelo terminal. O script de token antigo continua disponível para diagnóstico autorizado local.
+
+### Definir ou redefinir a senha sem histórico em texto puro
+
+Pare a API e execute na raiz do backend:
+
+```powershell
+. .\scripts\Set-PrimoraGestaoDemoEnvironment.ps1
+$senha = Read-Host 'Nova senha (12 a 256 caracteres)' -AsSecureString
+. .\scripts\Set-PrimoraGestaoLogin.ps1 -Redefinir -Senha $senha
+dotnet run --project src/Primora.Api -c Release --launch-profile https
+```
+
+Use `-CopiarSenha` junto de `-Redefinir` somente se quiser copiar a nova senha. Sem `-Senha`, a redefinição gera outra senha aleatória. A senha anterior não pode ser recuperada a partir do hash. Identificação e unidades anteriores são preservadas na redefinição quando esses parâmetros não forem passados explicitamente. A substituição do arquivo é atômica e guarda um backup DPAPI do hash anterior em `.secrets`; esses backups não contêm a senha em texto puro e permanecem ignorados pelo Git. Reinicie a API para carregar o novo hash.
+
+Se a API estiver rodando em um terminal, encerre com Ctrl+C. Para encerrar apenas a instância local iniciada em segundo plano nesta preparação, confirme o executável antes:
+
+```powershell
+$executavelDemo = Join-Path (Get-Location) 'src\Primora.Api\bin\Release\net10.0\Primora.Api.exe'
+$processosDemo = Get-NetTCPConnection -LocalPort 7246 -State Listen -ErrorAction SilentlyContinue |
+    Select-Object -ExpandProperty OwningProcess -Unique
+foreach ($idDemo in $processosDemo) {
+    $processoDemo = Get-Process -Id $idDemo -ErrorAction SilentlyContinue
+    if ($processoDemo.Path -eq $executavelDemo) { Stop-Process -Id $idDemo }
+}
+```
+
+### Contrato e proteções
+
+`POST /auth/login` recebe `usuario` e `senha`. Retorna `accessToken`, `tokenType`, `expiraEm` (UTC) e `usuario` com `nome`, `perfil` e `unidades`. O JWT dura uma hora e reutiliza emissor, audiência, assinatura HS256, claims de perfil e unidades e validação já existentes. Não há senha/chave no React nem em variáveis VITE.
+
+- Credenciais incorretas: 401 com mensagem genérica, sem indicar qual campo falhou.
+- Campos inválidos: 400.
+- Limite: cinco requisições de login por minuto por endereço local, sem fila, incluindo tentativas válidas e inválidas. Excesso: 429 e Retry-After.
+- Somente HTTPS, cliente de loopback, ambiente Development e habilitação explícita.
+- Na demonstração, consultas acadêmicas também exigem token e retornam apenas as unidades permitidas e seus clientes. As operações administrativas continuam exigindo perfil Administrador.
+- `/health` permanece público para disponibilidade. A autenticação inicial é anônima; os demais recursos da demonstração ficam protegidos.
+- Em Production, `/auth/*` e `/gestao/*` continuam 404, mesmo com flag habilitada. `/unidades` e `/clientes` mantêm os arrays públicos do painel.
+- CORS continua com origens exatas; não há credenciais de cookies, curinga ou redirecionamento autorizado de requisições com tokens.
+- Respostas de login usam no-store; senhas e tokens não são enviados a logs da aplicação.
+
+O frontend guarda sessão exclusivamente em memória, mostra a identificação e Sair no cabeçalho e retorna ao login após logout, vencimento ou HTTP 401. As quatro rotas são protegidas localmente, inclusive acesso direto. Recarregar exige novo login.
+
+### Testes e limitações
+
+Execute os testes no ambiente local isolado:
+
+```powershell
+. .\scripts\Set-PrimoraGestaoDemoEnvironment.ps1
+dotnet build Primora.slnx -c Release
+dotnet test Primora.slnx -c Release
+```
+
+Há testes de hash/salt, credenciais, obrigatoriedade, JWT e validade, bloqueio sem token, limitação, escopo por unidade, HTTPS/loopback, produção pública e manutenção dos testes de CRUD/concorrência. Testes em ambiente Production usam o PostgreSQL local de demonstração, nunca o Neon. Nenhuma migration nova foi necessária.
+
+Trata-se de um único operador local, sem cadastro, recuperação de senha, refresh token ou revogação individual. Alterar a senha não revoga JWTs já emitidos: eles expiram em uma hora. O limitador é por processo e reinicia com a API. Publicação de autenticação administrativa exigirá revisão própria; nada foi habilitado no Render, Neon ou Vercel.
+
+Arquivos criados especificamente na Etapa 4:
+- src/Primora.Application/Autenticacao/SenhaDemonstracao.cs
+- src/Primora.Api/Gestao/LoginDemonstracao.cs
+- src/Primora.Api/Controllers/AuthController.cs
+- scripts/Set-PrimoraGestaoLogin.ps1
+- tests/Primora.UnitTests/SenhaDemonstracaoTests.cs
+- tests/Primora.IntegrationTests/LoginTests.cs
+
+Arquivos anteriores ajustados nesta etapa: src/Primora.Api/Gestao/AcessoGestao.cs, src/Primora.Api/Program.cs, src/Primora.Api/Controllers/DatasetController.cs, scripts/Set-PrimoraGestaoAccess.ps1, tests/Primora.IntegrationTests/PrimoraApiFactory.cs e README.md. As demais alterações pendentes das etapas anteriores foram preservadas.

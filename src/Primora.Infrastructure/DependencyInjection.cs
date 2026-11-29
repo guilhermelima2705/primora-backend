@@ -3,6 +3,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using Primora.Application.Dataset;
+using Primora.Application.Gestao;
+using Primora.Infrastructure.Gestao;
 using Primora.Application.Health;
 using Primora.Application.Importacao;
 using Primora.Infrastructure.Importacao;
@@ -39,6 +41,7 @@ public static class DependencyInjection
                 "Configure DatasetPublicacao:HashSha256 com o SHA-256 em minúsculas da versão publicada.")
             .ValidateOnStart();
         services.AddScoped<IDatasetConsultas, EfDatasetConsultas>();
+        services.AddScoped<IGestaoClientes, EfGestaoClientes>();
         return services;
     }
 }
