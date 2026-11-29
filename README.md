@@ -695,3 +695,59 @@ Arquivos criados especificamente na Etapa 4:
 - tests/Primora.IntegrationTests/LoginTests.cs
 
 Arquivos anteriores ajustados nesta etapa: src/Primora.Api/Gestao/AcessoGestao.cs, src/Primora.Api/Program.cs, src/Primora.Api/Controllers/DatasetController.cs, scripts/Set-PrimoraGestaoAccess.ps1, tests/Primora.IntegrationTests/PrimoraApiFactory.cs e README.md. As demais alterações pendentes das etapas anteriores foram preservadas.
+## Ambiente de apresentação — iniciar e encerrar
+
+Na área de trabalho foram preparados os atalhos **Primora — Demonstração** e **Primora — Encerrar**.
+
+- **Demonstração** verifica o banco, carrega a configuração existente, inicia ou reaproveita API/frontend e abre a tela de login.
+- **Encerrar** para somente os processos que o inicializador criou e registrou. Serviços que já estavam abertos e foram reaproveitados são preservados.
+- Fechar o navegador não encerra os servidores.
+
+Também é possível iniciar com um único comando, sem depender de PowerShell 7 e sem alterar a política global do Windows:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "C:\Users\Guilherme\Projetos\primora-backend\scripts\Start-PrimoraDemonstracao.ps1"
+```
+
+Para encerrar:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "C:\Users\Guilherme\Projetos\primora-backend\scripts\Stop-PrimoraDemonstracao.ps1"
+```
+
+O banco fica ligado por padrão, pois o contêiner PostgreSQL também pode ser usado por outras atividades locais. Se quiser parar o banco que foi iniciado pelo inicializador, acrescente `-PararBanco` ao comando de encerramento. O script só aceita esse encerramento quando o ID do contêiner e o instante de inicialização correspondem ao registro criado por ele. O volume e os dados não são removidos. O Docker Desktop nunca é encerrado automaticamente, para não afetar outros contêineres.
+
+### Comportamento e proteções
+
+Os scripts reutilizam Set-PrimoraGestaoDemoEnvironment.ps1, Set-PrimoraGestaoLogin.ps1 e o mecanismo JWT local existente. **Não criam nem redefinem senha**. As configurações DPAPI de login e JWT devem existir antes de iniciar. Use o usuário e a senha já configurados.
+
+O contêiner existente precisa pertencer ao compose deste repositório e publicar somente 127.0.0.1:5433. O destino é conferido por consulta somente de leitura a primora_gestao_demo e verificação do schema existente. O contexto Docker deve usar o canal local do Windows; destinos Docker remotos são recusados antes de qualquer conexão ao engine. As operações seguintes ficam fixadas nesse canal local.
+
+A API usa HTTPS em localhost:7246, configuração Development e autenticação de demonstração. A compilação Release usa --no-restore; dependências e ferramentas precisam estar previamente instaladas. O frontend usa o Vite já instalado em node_modules, em 127.0.0.1:5173 com --strictPort e VITE_API_BASE_URL=https://localhost:7246. Credenciais do backend são retiradas do ambiente do processo do frontend.
+
+A verificação da API usa /health, confirma bloqueio anônimo das consultas e confere o acesso administrativo com o mecanismo local, sem expor nem copiar tokens. A configuração efetiva do frontend também é conferida. Requisições HTTPS validam o certificado normalmente e não seguem redirecionamentos. Nenhum certificado é instalado ou validação TLS é desativada.
+
+Se API ou frontend já estiverem ativos, o inicializador confere o executável, o projeto e a disponibilidade antes de reaproveitar. Uma porta ocupada por outro projeto causa erro claro, sem encerrá-lo. Chamadas simultâneas são bloqueadas por mutex.
+
+O registro de controle fica em .checks/demonstracao-state.json, ignorado pelo Git, contendo apenas identificação dos processos e do contêiner. O encerramento confere PID, instante de criação, executável e, no caso do frontend, o caminho do Vite. Isso evita encerrar um processo diferente que reutilizou um PID antigo. Os logs locais também ficam em .checks, sem senhas, tokens ou strings de conexão.
+
+Em falha de inicialização, apenas os processos novos daquela tentativa são encerrados; instâncias anteriores e o banco são preservados. O atalho de início mantém a mensagem de erro visível quando há uma falha. O parâmetro opcional -SemNavegador permite testes automatizados sem abrir novas abas.
+
+### Validação desta preparação
+
+- Partida a frio com PostgreSQL, API e frontend parados: aprovada, aproximadamente 19 segundos, com Docker Desktop já disponível.
+- Nova chamada com serviços ativos: aprovada, aproximadamente 5 segundos, mantendo os mesmos processos.
+- Serviços que já existiam antes do inicializador: reaproveitados e preservados pelo encerramento.
+- Inicialização simultânea: bloqueada sem criar servidores adicionais.
+- Processo Node que não pertence ao Vite do projeto: preservado.
+- Destino Docker remoto de teste: recusado antes de conectar.
+- Encerramento de API/frontend registrados e do contêiner iniciado pelo script: aprovado; volume preservado.
+- CRUD real após iniciar: aprovado. O cadastro criado pelo teste fica identificado e inativo.
+- Arrays completos de /unidades e /clientes e data X-Dataset-Gerado-Em: equivalentes ao JSON oficial.
+- Arquivos de credenciais, migration inicial e todos os cadastros que já existiam antes dos testes: preservados por comparação de fingerprints.
+- Abertura automática do login no navegador: executada.
+- Nenhuma migration, importação, instalação, publicação, commit ou PR foi executada.
+
+O ramo que abre o Docker Desktop quando o engine está desligado foi implementado; a validação a frio manteve o engine aberto para preservar outros contêineres ativos do usuário. Se o contêiner estiver ausente, o certificado não for confiável ou faltar uma ferramenta, o script informa o problema e não tenta instalar, recriar o banco ou alterar segurança.
+
+Arquivos criados: scripts/Start-PrimoraDemonstracao.ps1, scripts/Stop-PrimoraDemonstracao.ps1 e scripts/PrimoraDemonstracao.Common.ps1. Arquivo atualizado: README.md. As demais alterações pendentes das etapas anteriores foram preservadas.
