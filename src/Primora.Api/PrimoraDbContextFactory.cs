@@ -10,8 +10,8 @@ public sealed class PrimoraDbContextFactory : IDesignTimeDbContextFactory<Primor
     {
         var configuration = new ConfigurationBuilder().AddEnvironmentVariables().Build();
         var connection = configuration.GetConnectionString("Primora");
-        BancoDemonstracao.Validar(connection);
+        BancoDemonstracao.Validar(connection, configuration);
         return new PrimoraDbContext(new DbContextOptionsBuilder<PrimoraDbContext>().UseNpgsql(connection)
-            .AddInterceptors(new ConexaoDemonstracaoInterceptor()).Options);
+            .AddInterceptors(new ConexaoDemonstracaoInterceptor(configuration)).Options, configuration);
     }
 }

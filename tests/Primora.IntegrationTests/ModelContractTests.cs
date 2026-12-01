@@ -7,12 +7,12 @@ namespace Primora.IntegrationTests;
 public sealed class ModelContractTests
 {
     [Fact]
-    public void Model_has_ten_tables_explicit_types_and_scoped_foreign_keys()
+    public void Model_has_twelve_tables_explicit_types_and_scoped_foreign_keys()
     {
         using var context = new PrimoraDbContext(new DbContextOptionsBuilder<PrimoraDbContext>()
             .UseNpgsql("Host=localhost;Database=unused;Username=unused").Options);
         var entities = context.Model.GetEntityTypes().ToArray();
-        Assert.Equal(10, entities.Length);
+        Assert.Equal(12, entities.Length);
         Assert.All(entities.SelectMany(entity => entity.GetProperties()), property => Assert.False(property.IsShadowProperty()));
         Assert.All(entities.SelectMany(entity => entity.GetForeignKeys()), key => Assert.Equal(DeleteBehavior.Restrict, key.DeleteBehavior));
         foreach (var type in new[] { typeof(EventoCliente), typeof(HistoricoSaudeCliente) })

@@ -1,10 +1,14 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Primora.Domain.Entities;
 
 namespace Primora.Infrastructure.Persistence;
 
-public sealed class PrimoraDbContext(DbContextOptions<PrimoraDbContext> options) : DbContext(options)
+public sealed class PrimoraDbContext(DbContextOptions<PrimoraDbContext> options, IConfiguration? configuration = null) : DbContext(options)
 {
+    public DbSet<Usuario> Usuarios => Set<Usuario>();
+    public DbSet<UsuarioUnidade> UsuarioUnidades => Set<UsuarioUnidade>();
+    public void ValidarDestinoDemonstracao() => BancoDemonstracao.Validar(Database.GetConnectionString(), configuration);
     public DbSet<CadastroCliente> CadastrosClientes => Set<CadastroCliente>();
 
     public DbSet<VersaoDataset> VersoesDataset => Set<VersaoDataset>();
@@ -19,11 +23,15 @@ public sealed class PrimoraDbContext(DbContextOptions<PrimoraDbContext> options)
 
     private void ValidarEscritaAdministrativa()
     {
+        if (ChangeTracker.Entries().Any(entry => (entry.Entity is Usuario or UsuarioUnidade) && entry.State == EntityState.Deleted))
+            throw new InvalidOperationException("Exclusão de usuários não permitida.");
+        if (ChangeTracker.Entries().Any(entry => (entry.Entity is Usuario or UsuarioUnidade) && entry.State is EntityState.Added or EntityState.Modified))
+            ValidarDestinoDemonstracao();
         if (ChangeTracker.Entries<CadastroCliente>().Any(entry => entry.State == EntityState.Deleted))
             throw new InvalidOperationException("Cadastros administrativos devem ser desativados.");
         if (ChangeTracker.Entries<CadastroCliente>().Any(entry => entry.State is
             EntityState.Added or EntityState.Modified))
-            BancoDemonstracao.Validar(Database.GetConnectionString());
+            ValidarDestinoDemonstracao();
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)

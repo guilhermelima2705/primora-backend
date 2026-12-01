@@ -106,7 +106,7 @@ internal sealed class EfGestaoClientes(PrimoraDbContext database, IOptions<Datas
 
     private async Task<Guid> VersaoAsync(CancellationToken cancellationToken)
     {
-        BancoDemonstracao.Validar(database.Database.GetConnectionString());
+        database.ValidarDestinoDemonstracao();
         return await database.VersoesDataset.AsNoTracking().Where(v => v.HashSha256 == publicacao.Value.HashSha256)
             .Select(v => (Guid?)v.Id).SingleOrDefaultAsync(cancellationToken)
             ?? throw Invalido("O dataset publicado precisa estar carregado na demonstração.");

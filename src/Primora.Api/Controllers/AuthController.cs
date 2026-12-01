@@ -14,11 +14,11 @@ public sealed class AuthController(LoginDemonstracao login) : ControllerBase
     [HttpPost("login")]
     [AllowAnonymous]
     [EnableRateLimiting("LoginDemonstracao")]
-    public ActionResult<LoginResposta> Entrar(LoginEntrada entrada)
+    public async Task<ActionResult<LoginResposta>> Entrar(LoginEntrada entrada, CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";
         Response.Headers.Pragma = "no-cache";
-        var resposta = login.Autenticar(entrada.Usuario.Trim(),entrada.Senha);
+        var resposta = await login.AutenticarAsync(entrada.Usuario.Trim(),entrada.Senha, ct);
         if (resposta is null) return Problem(statusCode:401,title:"Usuário ou senha inválidos.");
         return Ok(resposta);
     }

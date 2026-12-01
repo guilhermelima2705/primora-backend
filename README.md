@@ -751,3 +751,19 @@ Em falha de inicialização, apenas os processos novos daquela tentativa são en
 O ramo que abre o Docker Desktop quando o engine está desligado foi implementado; a validação a frio manteve o engine aberto para preservar outros contêineres ativos do usuário. Se o contêiner estiver ausente, o certificado não for confiável ou faltar uma ferramenta, o script informa o problema e não tenta instalar, recriar o banco ou alterar segurança.
 
 Arquivos criados: scripts/Start-PrimoraDemonstracao.ps1, scripts/Stop-PrimoraDemonstracao.ps1 e scripts/PrimoraDemonstracao.Common.ps1. Arquivo atualizado: README.md. As demais alterações pendentes das etapas anteriores foram preservadas.
+
+## Demonstração isolada na nuvem
+
+A branch feature/gestao-clientes-nuvem acrescenta usuários PostgreSQL e mantém os modos acadêmico público e demonstração local.
+
+Habilitação da API: ASPNETCORE_ENVIRONMENT=Production, Gestao__Habilitada=true e Gestao__Nuvem__Habilitada=true. Configure Gestao__Nuvem__HostDireto com o endpoint direto exato do projeto isolado. O banco deve chamar-se primora_gestao_demo; conexões remotas exigem SSL Mode=VerifyFull. ConnectionStrings__Primora e Gestao__SigningKey são segredos do serviço Render. Não reutilize a chave JWT ou as credenciais da demonstração local. Hosting__TlsTerminatedByProxy=true permite o TLS encerrado pelo proxy gerenciado; não exponha a porta interna do contêiner fora dessa infraestrutura.
+
+Configure Cors__AllowedOrigins__0 com a origem HTTPS exata do frontend de demonstração. GET /health permanece público; /auth/login aceita credenciais, e os demais endpoints exigem JWT. O token dura uma hora e possui emissor específico da nuvem. Logout remove a sessão do navegador; não revoga tokens já copiados.
+
+Migrations e provisionamento são comandos administrativos executados fora da API, com conexão direta e destino explicitamente validado. O importador aceita --inspecionar-demo, --provisionar-demo <json> e --permissoes-demo. O provisionamento exige Bootstrap__Usuario e Bootstrap__SenhaHash (PBKDF2-SHA256 existente), preserva administradores existentes e não redefine senhas. O comando de permissões exige Bootstrap__BancoSenha forte em memória. Não grave esses valores no Git ou no frontend.
+
+O papel primora_demo_api tem leitura das tabelas acadêmicas e de autenticação e SELECT/INSERT/UPDATE em cadastros_clientes. Não recebe DELETE, DDL ou escrita acadêmica. Novas tabelas precisam de revisão explícita de permissões. O Render usa conexão pooler; a API não executa migrations nem seeds na inicialização.
+
+O script Set-PrimoraNuvemEnvironment.ps1 é apenas uma conveniência do operador Windows para carregar credenciais DPAPI locais ignoradas. O contêiner usa variáveis protegidas do Render e não depende de DPAPI.
+
+Render Free e Neon podem suspender por inatividade. Aguarde a inicialização e tente novamente; operações de cadastro não são repetidas automaticamente. Mantenha o ambiente acadêmico existente em projetos e serviços separados.

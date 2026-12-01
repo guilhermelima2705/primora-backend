@@ -11,7 +11,11 @@ public static class AcessoGestao
     public const string Politica = "GestaoAdministrativa";
     public const string Consulta = "GestaoConsulta";
     public static bool Habilitado(IConfiguration configuration, IHostEnvironment environment) =>
-        environment.IsDevelopment() && configuration.GetValue<bool>("Gestao:Habilitada");
+        configuration.GetValue<bool>("Gestao:Habilitada") &&
+        (environment.IsDevelopment() || Nuvem(configuration, environment));
+    public static bool Nuvem(IConfiguration configuration, IHostEnvironment environment) =>
+        environment.IsProduction() && configuration.GetValue<bool>("Gestao:Nuvem:Habilitada");
+    public static string Emissor(IConfiguration c) => c.GetValue<bool>("Gestao:Nuvem:Habilitada") ? "primora-gestao-nuvem" : "primora-gestao-local";
 
     public static IServiceCollection AddAcessoGestao(this IServiceCollection services)
     {
@@ -24,7 +28,7 @@ public static class AcessoGestao
             var chave = configuration["Gestao:SigningKey"];
             options.TokenValidationParameters = new()
             {
-                ValidateIssuer = true, ValidIssuer = "primora-gestao-local",
+                ValidateIssuer = true, ValidIssuer = Emissor(configuration),
                 ValidateAudience = true, ValidAudience = "primora-gestao-demo",
                 ValidateIssuerSigningKey = true,
                 IssuerSigningKey = string.IsNullOrEmpty(chave) ? null : new SymmetricSecurityKey(Convert.FromBase64String(chave)),
@@ -41,15 +45,15 @@ public static class AcessoGestao
             policy.AddAuthenticationSchemes(Esquema).RequireAuthenticatedUser()
                 .RequireRole("Administrador", "Consulta").RequireAssertion(context =>
                     context.User.FindAll("unidade").Any(claim => !string.IsNullOrWhiteSpace(claim.Value)))));
-        services.AddSingleton<LoginDemonstracao>();
+        services.AddScoped<LoginDemonstracao>();
         return services;
     }
 
     public static void ValidarConfiguracao(WebApplication app)
     {
         if (!Habilitado(app.Configuration, app.Environment)) return;
-        BancoDemonstracao.Validar(app.Configuration.GetConnectionString("Primora"));
-        LoginDemonstracao.ValidarConfiguracao(app.Configuration);
+        BancoDemonstracao.Validar(app.Configuration.GetConnectionString("Primora"), app.Configuration);
+        if (!Nuvem(app.Configuration, app.Environment)) LoginDemonstracao.ValidarConfiguracao(app.Configuration);
         var chave = app.Configuration["Gestao:SigningKey"];
         if (string.IsNullOrWhiteSpace(chave) || Convert.FromBase64String(chave).Length < 32)
             throw new InvalidOperationException("Configure uma chave local de demonstração com pelo menos 256 bits.");

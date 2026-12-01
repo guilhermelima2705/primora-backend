@@ -49,7 +49,7 @@ builder.Services.AddDbContext<PrimoraDbContext>((provider, options) =>
 {
     if (AcessoGestao.Habilitado(provider.GetRequiredService<IConfiguration>(),
         provider.GetRequiredService<IHostEnvironment>()))
-        options.AddInterceptors(new ConexaoDemonstracaoInterceptor());
+        options.AddInterceptors(new ConexaoDemonstracaoInterceptor(provider.GetRequiredService<IConfiguration>()));
 });
 
 var app = builder.Build();
@@ -75,7 +75,10 @@ app.Use(async (context, next) =>
             return;
         }
         var remoto = context.Connection.RemoteIpAddress;
-        if (!context.Request.IsHttps || (remoto is not null && !System.Net.IPAddress.IsLoopback(remoto)))
+        var nuvem = AcessoGestao.Nuvem(app.Configuration, app.Environment);
+        var https = context.Request.IsHttps || (nuvem && app.Configuration.GetValue<bool>("Hosting:TlsTerminatedByProxy") &&
+            context.Request.Headers["X-Forwarded-Proto"].ToString() == "https");
+        if (!https || (!nuvem && remoto is not null && !System.Net.IPAddress.IsLoopback(remoto)))
         {
             await Results.Problem(statusCode: 403, title: "A gestão requer HTTPS e acesso local.").ExecuteAsync(context);
             return;

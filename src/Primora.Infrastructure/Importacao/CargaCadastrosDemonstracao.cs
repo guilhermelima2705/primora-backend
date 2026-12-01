@@ -8,7 +8,7 @@ public sealed class CargaCadastrosDemonstracao(PrimoraDbContext database)
 {
     public async Task<int> ExecutarAsync(string hashSha256, CancellationToken cancellationToken = default)
     {
-        BancoDemonstracao.Validar(database.Database.GetConnectionString());
+        database.ValidarDestinoDemonstracao();
         if (database.ChangeTracker.HasChanges())
             throw new InvalidOperationException("A carga administrativa exige contexto sem alterações pendentes.");
 

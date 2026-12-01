@@ -430,6 +430,73 @@ namespace Primora.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Primora.Domain.Entities.Usuario", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Ativo")
+                        .HasColumnType("boolean")
+                        .HasColumnName("ativo");
+
+                    b.Property<DateTimeOffset>("CriadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("criado_em");
+
+                    b.Property<string>("Nome")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("nome");
+
+                    b.Property<string>("NomeNormalizado")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("nome_normalizado");
+
+                    b.Property<string>("Perfil")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("perfil");
+
+                    b.Property<string>("SenhaHash")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("senha_hash");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NomeNormalizado")
+                        .IsUnique();
+
+                    b.ToTable("usuarios", "public");
+                });
+
+            modelBuilder.Entity("Primora.Domain.Entities.UsuarioUnidade", b =>
+                {
+                    b.Property<Guid>("UsuarioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("usuario_id");
+
+                    b.Property<Guid>("VersaoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("versao_id");
+
+                    b.Property<string>("UnidadeId")
+                        .HasColumnType("text")
+                        .HasColumnName("unidade_id");
+
+                    b.HasKey("UsuarioId", "VersaoId", "UnidadeId");
+
+                    b.HasIndex("VersaoId", "UnidadeId");
+
+                    b.ToTable("usuario_unidades", "public");
+                });
+
             modelBuilder.Entity("Primora.Domain.Entities.VersaoDataset", b =>
                 {
                     b.Property<Guid>("Id")
@@ -593,6 +660,25 @@ namespace Primora.Infrastructure.Persistence.Migrations
                     b.Navigation("Versao");
                 });
 
+            modelBuilder.Entity("Primora.Domain.Entities.UsuarioUnidade", b =>
+                {
+                    b.HasOne("Primora.Domain.Entities.Usuario", "Usuario")
+                        .WithMany("Unidades")
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Primora.Domain.Entities.Unidade", "Unidade")
+                        .WithMany()
+                        .HasForeignKey("VersaoId", "UnidadeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Unidade");
+
+                    b.Navigation("Usuario");
+                });
+
             modelBuilder.Entity("Primora.Domain.Entities.Cliente", b =>
                 {
                     b.Navigation("Eventos");
@@ -611,6 +697,11 @@ namespace Primora.Infrastructure.Persistence.Migrations
                     b.Navigation("SerieEngajamento");
 
                     b.Navigation("SerieFunil");
+                });
+
+            modelBuilder.Entity("Primora.Domain.Entities.Usuario", b =>
+                {
+                    b.Navigation("Unidades");
                 });
 
             modelBuilder.Entity("Primora.Domain.Entities.VersaoDataset", b =>
