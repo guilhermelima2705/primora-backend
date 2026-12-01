@@ -17,6 +17,15 @@ public static class AcessoGestao
         environment.IsProduction() && configuration.GetValue<bool>("Gestao:Nuvem:Habilitada");
     public static string Emissor(IConfiguration c) => c.GetValue<bool>("Gestao:Nuvem:Habilitada") ? "primora-gestao-nuvem" : "primora-gestao-local";
 
+    public static void AplicarHttpsDoProxy(HttpContext context, IConfiguration configuration, IHostEnvironment environment)
+    {
+        // Somente o modo nuvem explicitamente hospedado atrás do proxy TLS gerenciado.
+        // O Render não expõe a porta HTTP interna diretamente à internet.
+        if (Nuvem(configuration, environment) && configuration.GetValue<bool>("Hosting:TlsTerminatedByProxy") &&
+            context.Request.Headers["X-Forwarded-Proto"].ToString() == "https")
+            context.Request.Scheme = "https";
+    }
+
     public static IServiceCollection AddAcessoGestao(this IServiceCollection services)
     {
         services.AddAuthentication().AddJwtBearer(Esquema, _ => { });

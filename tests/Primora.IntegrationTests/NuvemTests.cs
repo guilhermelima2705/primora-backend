@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
@@ -44,6 +45,19 @@ public sealed class NuvemTests
     }
     [Fact]
     public void Emissor_nuvem_nao_aceita_identidade_local() => Assert.NotEqual(AcessoGestao.Emissor(Config()), AcessoGestao.Emissor(Config(false)));
+    [Theory]
+    [InlineData("Production", true, "https", "https")]
+    [InlineData("Production", false, "https", "http")]
+    [InlineData("Development", true, "https", "http")]
+    [InlineData("Production", true, "http", "http")]
+    [InlineData("Production", true, "https,http", "http")]
+    public void Proxy_preserva_HTTPS_em_links_apenas_no_modo_autorizado(string ambiente, bool proxy, string protocolo, string esperado)
+    {
+        var config=new ConfigurationBuilder().AddConfiguration(Config()).AddInMemoryCollection(new Dictionary<string,string?> { ["Hosting:TlsTerminatedByProxy"]=proxy.ToString() }).Build();
+        var context=new DefaultHttpContext();context.Request.Scheme="http";context.Request.Headers["X-Forwarded-Proto"]=protocolo;
+        AcessoGestao.AplicarHttpsDoProxy(context,config,new Ambiente { EnvironmentName=ambiente });
+        Assert.Equal(esperado,context.Request.Scheme);
+    }
     private sealed class Ambiente : IHostEnvironment
     {
         public string EnvironmentName {get;set;}="Production";

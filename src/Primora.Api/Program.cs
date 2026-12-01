@@ -66,6 +66,7 @@ if (!app.Environment.IsDevelopment() &&
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 app.Use(async (context, next) =>
 {
+    AcessoGestao.AplicarHttpsDoProxy(context, app.Configuration, app.Environment);
     if (context.Request.Path.StartsWithSegments("/gestao") || context.Request.Path.StartsWithSegments("/auth") ||
         (AcessoGestao.Habilitado(app.Configuration, app.Environment) && context.Request.Path != "/health"))
     {
